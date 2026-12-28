@@ -152,6 +152,17 @@ pub fn parse_proxy(raw: &str) -> Option<UserProxy> {
     if s.is_empty() {
         return None;
     }
+    // 只填端口（如 7890）= 本机 Clash 的混合口，按 HTTP 代理处理。
+    if s.chars().all(|c| c.is_ascii_digit()) && s.len() <= 5 {
+        let port = s.parse::<u16>().ok()?;
+        return Some(UserProxy {
+            scheme: "http".to_string(),
+            host: "127.0.0.1".to_string(),
+            port,
+            user: None,
+            pass: None,
+        });
+    }
     if let Some((head, query)) = s.split_once('?') {
         if !head.contains("://") {
             let scheme = match head.to_ascii_lowercase().as_str() {
@@ -301,6 +312,80 @@ async fn pick_proxy() -> Option<usize> {
     picked
 }
 
+/// 「应用代理」：手机本机上常见代理客户端的监听端口（Clash / Clash Meta 混合口 7890、
+/// Clash Verge 7897、v2rayNG / NekoBox 的 1080·1081）。探到能真的拉到业务接口就直接用，
+/// 这样用户手机上开了 Clash 就不用再往应用里粘链接。仅在 Android 上自动启用。
+const LOCAL_PROXY_PORTS: &[(&str, u16)] = &[
+    ("http", 7890),
+    ("socks5h", 7890),
+    ("http", 7897),
+    ("http", 7891),
+    ("socks5h", 1080),
+    ("http", 1081),
+];
+
+/// 探测缓存：`None` = 还没探过；`Some(Some(url))` = 本机代理可用；`Some(None)` = 没有。
+static AUTO_PROXY: Lazy<Mutex<Option<Option<String>>>> = Lazy::new(|| Mutex::new(None));
+
+async fn probe_local_proxy(scheme: &str, port: u16) -> bool {
+    let raw = format!("{scheme}://127.0.0.1:{port}");
+    let Ok(proxy) = reqwest::Proxy::all(&raw) else { return false };
+    let Ok(client) = reqwest::Client::builder()
+        .user_agent(UA)
+        .timeout(Duration::from_secs(6))
+        .connect_timeout(Duration::from_secs(3))
+        .redirect(reqwest::redirect::Policy::none())
+        .proxy(proxy)
+        .build()
+    else {
+        return false;
+    };
+    let b = base();
+    match client
+        .get(format!("{b}/api/videos?page=1&size=1"))
+        .header("Referer", format!("{b}/"))
+        .send()
+        .await
+    {
+        Ok(r) => r.status().is_success(),
+        Err(_) => false,
+    }
+}
+
+/// 返回本机可用代理的 URL；每个进程只探一轮，结果复用。
+/// 只有 Android 会自动探（桌面上有 Clash 也在跑，但不该悄悄改变 Windows 侧的走线）。
+pub async fn auto_app_proxy() -> Option<String> {
+    // 只有 Android 自动探：桌面上 Clash 也在跑，但不该悄悄改变 Windows 侧的走线。
+    if !cfg!(target_os = "android") {
+        return None;
+    }
+    {
+        let cache = AUTO_PROXY.lock().ok()?;
+        if let Some(v) = cache.as_ref() {
+            return v.clone();
+        }
+    }
+    let mut picked = None;
+    for (scheme, port) in LOCAL_PROXY_PORTS.iter() {
+        if probe_local_proxy(scheme, *port).await {
+            picked = Some(format!("{scheme}://127.0.0.1:{port}"));
+            break;
+        }
+    }
+    if let Ok(mut cache) = AUTO_PROXY.lock() {
+        *cache = Some(picked.clone());
+    }
+    picked
+}
+
+/// 清掉「应用代理」的探测缓存，下一次请求重新探（用户刚开 / 刚关 Clash 时用）。
+pub fn auto_app_proxy_reset() {
+    if let Ok(mut cache) = AUTO_PROXY.lock() {
+        *cache = None;
+    }
+    refresh_client();
+}
+
 /// 诊断信息里显示的代理标签（不探测，只说明配置）。
 fn proxy_override(use_proxy: bool) -> Option<String> {
     if !use_proxy {
@@ -318,7 +403,12 @@ fn proxy_override(use_proxy: bool) -> Option<String> {
 /// 注意：reqwest 的 `system-proxy` 只在构建时读一次注册表 / 环境变量。代理软件被关掉后，
 /// 旧客户端仍会往 `127.0.0.1:7897` 建隧道，症状是满屏 `tunnel error: failed to create
 /// underlying connection`（浏览器却是通的，因为它每次都重读系统代理）。所以这里允许重建。
-fn build_client(host: &str, addrs: &[SocketAddr], proxy_idx: Option<usize>) -> Result<reqwest::Client, String> {
+fn build_client(
+    host: &str,
+    addrs: &[SocketAddr],
+    proxy_idx: Option<usize>,
+    auto_proxy: Option<&str>,
+) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .user_agent(UA)
         .timeout(Duration::from_secs(20))
@@ -331,7 +421,7 @@ fn build_client(host: &str, addrs: &[SocketAddr], proxy_idx: Option<usize>) -> R
     if !addrs.is_empty() {
         builder = builder.resolve_to_addrs(host, addrs);
     }
-    // 优先级：环境变量 HGHUB_PROXY > 探测通过的内置候选 > 不带代理。
+    // 优先级：用户粘贴/设置的代理 > 环境变量 HGHUB_PROXY > 本机自动探到的「应用代理」 > 探测通过的内置候选 > 不带代理。
     if let Some(up) = user_proxy() {
         if let Some(proxy) = user_to_proxy(&up) {
             builder = builder.proxy(proxy);
@@ -340,6 +430,10 @@ fn build_client(host: &str, addrs: &[SocketAddr], proxy_idx: Option<usize>) -> R
         // 错误信息不能含原始代理 URL（其中可能有用户名/密码）。
         let proxy = reqwest::Proxy::all(&raw).map_err(|_| "HGHUB_PROXY 配置无效（已隐藏原始值）")?;
         builder = builder.proxy(proxy);
+    } else if let Some(raw) = auto_proxy {
+        if let Ok(proxy) = reqwest::Proxy::all(raw) {
+            builder = builder.proxy(proxy);
+        }
     } else if let Some(idx) = proxy_idx {
         if let Some(c) = PROXY_CANDIDATES.get(idx) {
             if let Ok(proxy) = to_proxy(c) {
@@ -375,16 +469,26 @@ async fn client_for_with(
     use_proxy: bool,
 ) -> Result<(url::Url, Arc<reqwest::Client>), String> {
     let strict = network_policy::strict_security();
-    // 设了环境变量就用它，不再探测；否则探一次内置候选，探测结果全进程复用。
-    let proxy_idx = if use_proxy && user_proxy().is_none() && env_proxy().is_none() {
+    // 设了环境变量就用它，不再探测；否则先看用户粘贴的代理，再看本机「应用代理」，
+    // 最后才探内置候选，探测结果全进程复用。
+    let no_override = user_proxy().is_none() && env_proxy().is_none();
+    let proxy_idx = if use_proxy && no_override {
         pick_proxy().await
+    } else {
+        None
+    };
+    let auto_proxy = if use_proxy && no_override && proxy_idx.is_none() {
+        auto_app_proxy().await
     } else {
         None
     };
     let target = network_policy::parse_target_with_mode(raw, strict)?;
     let host = target.host_str().ok_or("目标缺少主机名")?;
     let port = target.port_or_known_default().ok_or("目标端口无效")?;
-    let key = format!("{strict}:{proxy_idx:?}:{host}:{port}");
+    let key = format!(
+        "{strict}:{proxy_idx:?}:{}:{host}:{port}",
+        auto_proxy.as_deref().unwrap_or("-")
+    );
     {
         let cache = CLIENTS.lock().map_err(|_| "HTTP 客户端锁失败")?;
         if let Some(http) = cached_client(&cache, &key, Instant::now()) {
@@ -396,7 +500,7 @@ async fn client_for_with(
     } else {
         Vec::new()
     };
-    let http = Arc::new(build_client(host, &addrs, proxy_idx)?);
+    let http = Arc::new(build_client(host, &addrs, proxy_idx, auto_proxy.as_deref())?);
     let now = Instant::now();
     let mut cache = CLIENTS.lock().map_err(|_| "HTTP 客户端锁失败")?;
     // 同时到达的请求可能已完成解析；不延长已有结果的有效期。

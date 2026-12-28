@@ -23,6 +23,9 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
   const [proxyInput, setProxyInput] = useState("");
   const [proxyEff, setProxyEff] = useState<string | null>(null);
   const [proxyMsg, setProxyMsg] = useState("");
+  /* 应用代理：自动探测手机里正在跑的 Clash / v2rayNG / NekoBox（只有安卓有这个开关） */
+  const [autoProxy, setAutoProxy] = useState<string | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
 
   /* 画面缩放：手机屏幕尺寸差异大（如 2232×1320 阔直板），按档位整体缩放，存本机 */
   const [uiScale, setUiScale] = useState<number>(() => {
@@ -45,7 +48,22 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
   useEffect(() => {
     try { setProxyInput(localStorage.getItem("hghub_proxy") || ""); } catch {}
     api.proxyState().then((s) => setProxyEff(s)).catch(() => {});
+    if (platform === "android") api.appProxyProbe().then((s) => setAutoProxy(s)).catch(() => {});
   }, []);
+
+  /* 重探应用代理：手机上刚开 / 刚关 Clash 时点一下 */
+  const rescanAutoProxy = async () => {
+    setAutoBusy(true);
+    try {
+      const s = await api.appProxyRescan();
+      setAutoProxy(s);
+      toast(s ? `应用代理已接管 ${s}` : "没探到本机代理，仍走直连", s ? "ok" : "info");
+    } catch (e) {
+      toast((e as Error).message || "检测失败", "info");
+    } finally {
+      setAutoBusy(false);
+    }
+  };
 
   /* 保存 / 清除代理：粘贴即用，立即重建网络客户端 */
   const saveProxy = async (value?: string) => {
@@ -186,7 +204,11 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
                     className="w-full px-3 py-2 rounded-(--r-sm) bg-s3 text-[11.5px] text-on outline-none"
                   />
                   <div className="text-[10px] text-mut mt-1 leading-relaxed">
-                    直接粘贴 Telegram 那种 socks?server=…&amp;port=…&amp;user=…&amp;pass=… 即可；也认 socks5h://用户:密码@IP:端口 和 http://用户:密码@IP:端口
+                    直接粘贴 Telegram 那种 socks?server=…&amp;port=…&amp;user=…&amp;pass=… 即可；也认 socks5h://用户:密码@IP:端口 和 http://用户:密码@IP:端口；只填端口（如 7890）＝本机 Clash
+                  </div>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <button onClick={() => { setProxyInput("7890"); setProxyMsg("点「保存并启用」即走本机 Clash 混合口"); }} className="px-2.5 py-1 rounded-(--r-ctl) bg-s3 text-[10.5px] text-primary pressable">本机 Clash（7890）</button>
+                    <button onClick={() => { setProxyInput("1080"); setProxyMsg("点「保存并启用」即走本机 NekoBox / v2rayNG"); }} className="px-2.5 py-1 rounded-(--r-ctl) bg-s3 text-[10.5px] text-primary pressable">本机 NekoBox（1080）</button>
                   </div>
                   {proxyMsg && <div className="text-[10.5px] text-primary mt-1 break-all">{proxyMsg}</div>}
                   <div className="flex gap-2 mt-2">
@@ -196,6 +218,20 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
                 </div>
               )}
             </div>
+            {platform === "android" && (
+              <div className="flex items-center gap-3 px-3.5 py-3">
+                <span className="w-8 h-8 rounded-full bg-s3 flex items-center justify-center text-primary"><IBoltF size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[12.5px] text-on">应用代理（自动）</div>
+                  <div className="text-[10.5px] text-mut">
+                    {autoProxy
+                      ? `已自动走本机代理 ${autoProxy}`
+                      : "未探到本机代理客户端；手机上开着 Clash / NekoBox 后点「检测」"}
+                  </div>
+                </div>
+                <button onClick={() => void rescanAutoProxy()} disabled={autoBusy} className="text-[11px] text-primary px-2 py-1 pressable disabled:opacity-50">{autoBusy ? "检测中…" : "检测"}</button>
+              </div>
+            )}
             <button onClick={() => setLineOpen(true)} className="w-full flex items-center gap-3 px-3.5 py-3 text-left pressable">
               <span className="w-8 h-8 rounded-full bg-s3 flex items-center justify-center text-primary"><IBoltF size={16} /></span>
               <div className="flex-1 min-w-0">

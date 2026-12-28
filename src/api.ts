@@ -109,6 +109,9 @@ export const api = {
   /* 线路（数据源）：固定线路写死在 Rust 侧，镜像线路按需从地址发布页拉取 */
   proxyState: () => invoke<string | null>("proxy_state"),
   proxySet: (raw: string | null) => call<string | null>("proxy_set", { raw }),
+  /* 应用代理：自动探测手机里正在跑的 Clash / v2rayNG / NekoBox */
+  appProxyProbe: () => call<string | null>("app_proxy_probe"),
+  appProxyRescan: () => call<string | null>("app_proxy_rescan"),
   lineState: () => call<LineState>("line_state"),
   lineSet: (url: string) => call<string>("line_set", { url }),
   lineMirrors: () => call<LineMirrors>("line_mirrors"),

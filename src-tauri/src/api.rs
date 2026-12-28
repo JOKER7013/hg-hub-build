@@ -715,3 +715,17 @@ pub fn proxy_set(raw: Option<String>) -> Result<Option<String>, String> {
     let picked = crate::net::set_user_proxy(raw.as_deref())?;
     Ok(picked.map(|p| format!("{}://{}:{}", p.scheme, p.host, p.port)))
 }
+
+/// 「应用代理」：探测本机（手机里）正在跑的 Clash / v2rayNG / NekoBox，
+/// 探到能真的拉到站点接口就返回该代理地址，供设置页显示「已自动接管」。
+#[tauri::command]
+pub async fn app_proxy_probe() -> Option<String> {
+    crate::net::auto_app_proxy().await
+}
+
+/// 重探一次（用户刚开 / 刚关手机上的 Clash 时用），并清空客户端缓存让新状态立刻生效。
+#[tauri::command]
+pub async fn app_proxy_rescan() -> Option<String> {
+    crate::net::auto_app_proxy_reset();
+    crate::net::auto_app_proxy().await
+}

@@ -141,6 +141,8 @@ pub fn run() {
             api::net_diag,
         api::proxy_state,
         api::proxy_set,
+            api::app_proxy_probe,
+            api::app_proxy_rescan,
             api::line_state,
             api::line_set,
             api::line_mirrors,
