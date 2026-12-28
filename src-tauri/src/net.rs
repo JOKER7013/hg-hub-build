@@ -322,10 +322,26 @@ const LOCAL_PROXY_PORTS: &[(&str, u16)] = &[
     ("http", 7891),
     ("socks5h", 1080),
     ("http", 1081),
+    ("socks5h", 10808),
+    ("http", 10809),
+    ("http", 8889),
 ];
 
 /// 探测缓存：`None` = 还没探过；`Some(Some(url))` = 本机代理可用；`Some(None)` = 没有。
 static AUTO_PROXY: Lazy<Mutex<Option<Option<String>>>> = Lazy::new(|| Mutex::new(None));
+
+/// 「强制走代理」：开启后整个 App 的请求都必须经代理，找不到可用代理时**直接报错**，
+/// 不再回退直连（默认安卓开、桌面关，设置页可以改）。
+static FORCE_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(target_os = "android"));
+
+pub fn force_proxy() -> bool {
+    FORCE_PROXY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_force_proxy(on: bool) {
+    FORCE_PROXY.store(on, std::sync::atomic::Ordering::Relaxed);
+    refresh_client();
+}
 
 async fn probe_local_proxy(scheme: &str, port: u16) -> bool {
     let raw = format!("{scheme}://127.0.0.1:{port}");
@@ -440,6 +456,15 @@ fn build_client(
                 builder = builder.proxy(proxy);
             }
         }
+    }
+    // 强制走代理：一路下来没有任何代理可用 → 直接拒绝，绝不悄悄直连。
+    if force_proxy()
+        && user_proxy().is_none()
+        && env_proxy().is_none()
+        && auto_proxy.is_none()
+        && proxy_idx.is_none()
+    {
+        return Err("当前没有可用代理：已开启「强制走代理」，本次请求不直连。请先打开手机上的 Clash / NekoBox，或在设置里填代理。".to_string());
     }
     builder
         .build()
@@ -796,13 +821,19 @@ async fn direct_fallback(
     body: &Option<Value>,
     token: Option<&str>,
 ) -> Result<Value, String> {
-    // 先走内置代理；代理掉线 / 认证失效时自动回退直连，避免整页空白。
+    // 先走代理；代理掉线 / 认证失效时自动回退直连，避免整页空白。
+    // 但开了「强制走代理」就不回退：宁可报错也不偷跑直连。
     match direct_once(base, method, path, body, token, true).await {
         Ok(v) => Ok(v),
-        Err(first) => match direct_once(base, method, path, body, token, false).await {
-            Ok(v) => Ok(v),
-            Err(_) => Err(first),
-        },
+        Err(first) => {
+            if force_proxy() {
+                return Err(first);
+            }
+            match direct_once(base, method, path, body, token, false).await {
+                Ok(v) => Ok(v),
+                Err(_) => Err(first),
+            }
+        }
     }
 }
 

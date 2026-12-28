@@ -729,3 +729,16 @@ pub async fn app_proxy_rescan() -> Option<String> {
     crate::net::auto_app_proxy_reset();
     crate::net::auto_app_proxy().await
 }
+
+/// 「强制走代理」当前状态（默认安卓开、桌面关）
+#[tauri::command]
+pub fn force_proxy_state() -> bool {
+    crate::net::force_proxy()
+}
+
+/// 开关「强制走代理」：开着时没有可用代理就报错，绝不静默直连。
+#[tauri::command]
+pub fn force_proxy_set(enabled: bool) -> bool {
+    crate::net::set_force_proxy(enabled);
+    crate::net::force_proxy()
+}

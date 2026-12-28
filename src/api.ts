@@ -112,6 +112,9 @@ export const api = {
   /* 应用代理：自动探测手机里正在跑的 Clash / v2rayNG / NekoBox */
   appProxyProbe: () => call<string | null>("app_proxy_probe"),
   appProxyRescan: () => call<string | null>("app_proxy_rescan"),
+  /* 强制走代理：开着时没有可用代理就报错，绝不静默直连 */
+  forceProxyState: () => invoke<boolean>("force_proxy_state"),
+  forceProxySet: (enabled: boolean) => call<boolean>("force_proxy_set", { enabled }),
   lineState: () => call<LineState>("line_state"),
   lineSet: (url: string) => call<string>("line_set", { url }),
   lineMirrors: () => call<LineMirrors>("line_mirrors"),

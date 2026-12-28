@@ -143,6 +143,8 @@ pub fn run() {
         api::proxy_set,
             api::app_proxy_probe,
             api::app_proxy_rescan,
+            api::force_proxy_state,
+            api::force_proxy_set,
             api::line_state,
             api::line_set,
             api::line_mirrors,

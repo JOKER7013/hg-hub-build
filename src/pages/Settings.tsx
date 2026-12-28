@@ -26,6 +26,9 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
   /* 应用代理：自动探测手机里正在跑的 Clash / v2rayNG / NekoBox（只有安卓有这个开关） */
   const [autoProxy, setAutoProxy] = useState<string | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
+  /* 强制走代理：整个 App 必须经代理，没有可用代理就报错，不静默直连 */
+  const [forceProxy, setForceProxyState] = useState<boolean>(true);
+  const [forcePending, setForcePending] = useState(false);
 
   /* 画面缩放：手机屏幕尺寸差异大（如 2232×1320 阔直板），按档位整体缩放，存本机 */
   const [uiScale, setUiScale] = useState<number>(() => {
@@ -49,7 +52,23 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
     try { setProxyInput(localStorage.getItem("hghub_proxy") || ""); } catch {}
     api.proxyState().then((s) => setProxyEff(s)).catch(() => {});
     if (platform === "android") api.appProxyProbe().then((s) => setAutoProxy(s)).catch(() => {});
+    api.forceProxyState().then((v) => setForceProxyState(v)).catch(() => {});
   }, []);
+
+  /* 切换「强制走代理」：立即生效并记住选择 */
+  const toggleForceProxy = async (on: boolean) => {
+    setForcePending(true);
+    try {
+      const v = await api.forceProxySet(on);
+      setForceProxyState(v);
+      try { localStorage.setItem("hghub_force_proxy", v ? "1" : "0"); } catch {}
+      toast(v ? "已强制走代理：断代理就报错，不会偷跑直连" : "已关闭强制：代理不可用时允许直连兜底", "ok");
+    } catch (e) {
+      toast((e as Error).message || "设置失败", "info");
+    } finally {
+      setForcePending(false);
+    }
+  };
 
   /* 重探应用代理：手机上刚开 / 刚关 Clash 时点一下 */
   const rescanAutoProxy = async () => {
@@ -217,6 +236,18 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
                   </div>
                 </div>
               )}
+            </div>
+            <div className="flex items-center gap-3 px-3.5 py-3">
+              <span className="w-8 h-8 rounded-full bg-s3 flex items-center justify-center text-primary"><ILockF size={15} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[12.5px] text-on">强制走代理（不直连）</div>
+                <div className="text-[10.5px] text-mut">
+                  {forceProxy
+                    ? "开着：整个 App 必须经代理，没探到代理就报错，绝不偷跑直连"
+                    : "关着：代理不可用时会回退直连（国内可能打不开站点）"}
+                </div>
+              </div>
+              <Toggle on={forceProxy} disabled={forcePending} onChange={(on) => void toggleForceProxy(on)} />
             </div>
             {platform === "android" && (
               <div className="flex items-center gap-3 px-3.5 py-3">
