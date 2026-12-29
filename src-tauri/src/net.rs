@@ -331,8 +331,9 @@ const LOCAL_PROXY_PORTS: &[(&str, u16)] = &[
 static AUTO_PROXY: Lazy<Mutex<Option<Option<String>>>> = Lazy::new(|| Mutex::new(None));
 
 /// 「强制走代理」：开启后整个 App 的请求都必须经代理，找不到可用代理时**直接报错**，
-/// 不再回退直连（默认安卓开、桌面关，设置页可以改）。
-static FORCE_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(target_os = "android"));
+/// 不再回退直连。设置页界面已移除，默认关闭（手机上开 Clash / TUN 时由系统接管）；
+/// 保留这个开关是为了将来能用命令行或内部开关打开。
+static FORCE_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn force_proxy() -> bool {
     FORCE_PROXY.load(std::sync::atomic::Ordering::Relaxed)

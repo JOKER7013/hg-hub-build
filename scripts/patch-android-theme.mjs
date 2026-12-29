@@ -17,10 +17,15 @@ const ITEMS = {
   "android:windowBackground": "#FF000000",
   "android:statusBarColor": "#FF000000",
   "android:navigationBarColor": "#FF000000",
+  "android:navigationBarDividerColor": "#FF000000",
   "android:windowLightStatusBar": "false",
   "android:windowLightNavigationBar": "false",
   "android:enforceNavigationBarContrast": "false",
   "android:enforceStatusBarContrast": "false",
+  // 刘海/挖孔屏也画满，不再留白边
+  "android:windowLayoutInDisplayCutoutMode": "shortEdges",
+  // 允许 WebView 背景色透到系统栏（黑底黑栏，视觉上连成一片）
+  "android:windowDrawsSystemBarBackgrounds": "true",
 };
 
 if (!existsSync(TARGET)) {

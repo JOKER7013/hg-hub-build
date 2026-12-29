@@ -564,10 +564,26 @@ html.theme-light .article-body { color: rgba(20,24,30,.82); }
    =================================================================== */
 html, body { overscroll-behavior: none; background: #000; }
 body { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: hidden; }
-#root { min-height: 100vh; min-height: 100dvh; background: var(--p-canvas); }
 /* 兜住 WebView 默认白底：安卓首帧/键盘弹出/底部安全区都可能露出 1–2px 白边 */
-html, body, #root { height: 100%; }
+html, body { height: 100%; }
+#root { height: 100vh; height: 100dvh; min-height: 100vh; min-height: 100dvh; background: var(--p-canvas); }
 :root { --sat: 0px; --sab: 0px; --ui-scale: 1; }
+
+/* 底栏下缘补一条与底栏同色的延伸带：
+   WebView 与系统手势条之间那 1–3mm 的缝（安卓用 dp 取整、鸿蒙容器更明显）会被它盖住，
+   首页是黑底 → 黑带，浅色页 → 与底栏同色，视觉上真正「铺满」。 */
+.hg-tabbar { isolation: isolate; }
+.hg-tabbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: calc(48px + env(safe-area-inset-bottom, 0px));
+  background: inherit;
+  pointer-events: none;
+  z-index: -1;
+}
 
 /* 横屏矮视口（如 1320 高、逻辑高度约 400–500dp）：压缩导航与留白，避免内容被裁 */
 @media (orientation: landscape) and (max-height: 560px) {
